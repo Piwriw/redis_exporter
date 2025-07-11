@@ -5,9 +5,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-func (e *Exporter) extractSlowLogMetrics(ch chan<- prometheus.Metric, c redis.Conn) {
+type SlowLogCollector struct {
+	Exporter *Exporter
+}
+
+func (e *SlowLogCollector) extractSlowLogMetrics(ch chan<- prometheus.Metric, c redis.Conn) {
 	if reply, err := redis.Int64(doRedisCmd(c, "SLOWLOG", "LEN")); err == nil {
-		e.registerConstMetricGauge(ch, "slowlog_length", float64(reply))
+		e.Exporter.registerConstMetricGauge(ch, "slowlog_length", float64(reply))
 	}
 
 	values, err := redis.Values(doRedisCmd(c, "SLOWLOG", "GET", "1"))
@@ -27,6 +31,6 @@ func (e *Exporter) extractSlowLogMetrics(ch chan<- prometheus.Metric, c redis.Co
 		}
 	}
 
-	e.registerConstMetricGauge(ch, "slowlog_last_id", float64(slowlogLastID))
-	e.registerConstMetricGauge(ch, "last_slow_execution_duration_seconds", lastSlowExecutionDurationSeconds)
+	e.Exporter.registerConstMetricGauge(ch, "slowlog_last_id", float64(slowlogLastID))
+	e.Exporter.registerConstMetricGauge(ch, "last_slow_execution_duration_seconds", lastSlowExecutionDurationSeconds)
 }
