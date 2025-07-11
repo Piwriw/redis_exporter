@@ -40,6 +40,10 @@ const (
 	InstanceRoleSlave = "slave"
 )
 
+type InfoCollector struct {
+	Exporter *Exporter
+}
+
 func extractVal(s string) (val float64, err error) {
 	split := strings.Split(s, "=")
 	if len(split) != 2 {
@@ -66,7 +70,7 @@ func extractPercentileVal(s string) (percentile float64, val float64, err error)
 }
 
 // returns the role of the instance we're scraping (master or slave)
-func (e *Exporter) extractInfoMetrics(ch chan<- prometheus.Metric, info string, dbCount int) string {
+func (c *InfoCollector) extractInfoMetrics(ch chan<- prometheus.Metric, info string, dbCount int) string {
 	keyValues := map[string]string{}
 	handledDBs := map[string]bool{}
 	cmdCount := map[string]uint64{}
@@ -107,64 +111,64 @@ func (e *Exporter) extractInfoMetrics(ch chan<- prometheus.Metric, info string, 
 		switch fieldClass {
 
 		case "Replication":
-			if ok := e.handleMetricsReplication(ch, masterHost, masterPort, fieldKey, fieldValue); ok {
+			if ok := c.handleMetricsReplication(ch, masterHost, masterPort, fieldKey, fieldValue); ok {
 				continue
 			}
 
 		case "Server":
-			e.handleMetricsServer(ch, fieldKey, fieldValue)
+			c.handleMetricsServer(ch, fieldKey, fieldValue)
 
 		case "Commandstats":
-			cmd, calls, usecsTotal := e.handleMetricsCommandStats(ch, fieldKey, fieldValue)
+			cmd, calls, usecsTotal := c.handleMetricsCommandStats(ch, fieldKey, fieldValue)
 			cmdCount[cmd] = uint64(calls)
 			cmdSum[cmd] = usecsTotal
 			continue
 
 		case "Latencystats":
-			e.handleMetricsLatencyStats(fieldKey, fieldValue, cmdLatencyMap)
+			c.handleMetricsLatencyStats(fieldKey, fieldValue, cmdLatencyMap)
 			continue
 
 		case "Errorstats":
-			e.handleMetricsErrorStats(ch, fieldKey, fieldValue)
+			c.handleMetricsErrorStats(ch, fieldKey, fieldValue)
 			continue
 
 		case "Keyspace":
 			if keysTotal, keysEx, avgTTL, keysCached, ok := parseDBKeyspaceString(fieldKey, fieldValue); ok {
 				dbName := fieldKey
 
-				e.registerConstMetricGauge(ch, "db_keys", keysTotal, dbName)
-				e.registerConstMetricGauge(ch, "db_keys_expiring", keysEx, dbName)
+				c.Exporter.registerConstMetricGauge(ch, "db_keys", keysTotal, dbName)
+				c.Exporter.registerConstMetricGauge(ch, "db_keys_expiring", keysEx, dbName)
 				if keysCached > -1 {
-					e.registerConstMetricGauge(ch, "db_keys_cached", keysCached, dbName)
+					c.Exporter.registerConstMetricGauge(ch, "db_keys_cached", keysCached, dbName)
 				}
 				if avgTTL > -1 {
-					e.registerConstMetricGauge(ch, "db_avg_ttl_seconds", avgTTL, dbName)
+					c.Exporter.registerConstMetricGauge(ch, "db_avg_ttl_seconds", avgTTL, dbName)
 				}
 				handledDBs[dbName] = true
 				continue
 			}
 
 		case "Sentinel":
-			e.handleMetricsSentinel(ch, fieldKey, fieldValue)
+			c.Exporter.handleMetricsSentinel(ch, fieldKey, fieldValue)
 		}
 
-		if !e.includeMetric(fieldKey) {
+		if !c.Exporter.includeMetric(fieldKey) {
 			continue
 		}
 
-		e.parseAndRegisterConstMetric(ch, fieldKey, fieldValue)
+		c.Exporter.parseAndRegisterConstMetric(ch, fieldKey, fieldValue)
 	}
 
 	// To be able to generate the latency summaries we need the count and sum that we get
 	// from #Commandstats processing and the percentile info that we get from the #Latencystats processing
-	e.generateCommandLatencySummaries(ch, cmdLatencyMap, cmdCount, cmdSum)
+	c.generateCommandLatencySummaries(ch, cmdLatencyMap, cmdCount, cmdSum)
 
-	if e.options.InclMetricsForEmptyDatabases {
+	if c.Exporter.options.InclMetricsForEmptyDatabases {
 		for dbIndex := 0; dbIndex < dbCount; dbIndex++ {
 			dbName := "db" + strconv.Itoa(dbIndex)
 			if _, exists := handledDBs[dbName]; !exists {
-				e.registerConstMetricGauge(ch, "db_keys", 0, dbName)
-				e.registerConstMetricGauge(ch, "db_keys_expiring", 0, dbName)
+				c.Exporter.registerConstMetricGauge(ch, "db_keys", 0, dbName)
+				c.Exporter.registerConstMetricGauge(ch, "db_keys_expiring", 0, dbName)
 			}
 		}
 	}
@@ -193,11 +197,11 @@ func (e *Exporter) extractInfoMetrics(ch chan<- prometheus.Metric, info string, 
 		lblVals = append(lblVals, valkeyReleaseStage)
 	}
 
-	e.createMetricDescription("instance_info", lbls)
-	e.registerConstMetricGauge(ch, "instance_info", 1, lblVals...)
+	c.Exporter.createMetricDescription("instance_info", lbls)
+	c.Exporter.registerConstMetricGauge(ch, "instance_info", 1, lblVals...)
 
 	if instanceRole == InstanceRoleSlave {
-		e.registerConstMetricGauge(ch, "slave_info", 1,
+		c.Exporter.registerConstMetricGauge(ch, "slave_info", 1,
 			keyValues["master_host"],
 			keyValues["master_port"],
 			keyValues["slave_read_only"])
@@ -206,18 +210,18 @@ func (e *Exporter) extractInfoMetrics(ch chan<- prometheus.Metric, info string, 
 	return instanceRole
 }
 
-func (e *Exporter) generateCommandLatencySummaries(ch chan<- prometheus.Metric, cmdLatencyMap map[string]map[float64]float64, cmdCount map[string]uint64, cmdSum map[string]float64) {
+func (c *InfoCollector) generateCommandLatencySummaries(ch chan<- prometheus.Metric, cmdLatencyMap map[string]map[float64]float64, cmdCount map[string]uint64, cmdSum map[string]float64) {
 	for cmd, latencyMap := range cmdLatencyMap {
 		count, okCount := cmdCount[cmd]
 		sum, okSum := cmdSum[cmd]
 		if okCount && okSum {
-			e.createMetricDescription("latency_percentiles_usec", []string{"cmd"})
-			e.registerConstSummary(ch, "latency_percentiles_usec", count, sum, latencyMap, cmd)
+			c.Exporter.createMetricDescription("latency_percentiles_usec", []string{"cmd"})
+			c.Exporter.registerConstSummary(ch, "latency_percentiles_usec", count, sum, latencyMap, cmd)
 		}
 	}
 }
 
-func (e *Exporter) extractClusterInfoMetrics(ch chan<- prometheus.Metric, info string) {
+func (c *InfoCollector) extractClusterInfoMetrics(ch chan<- prometheus.Metric, info string) {
 	lines := strings.Split(info, "\r\n")
 
 	for _, line := range lines {
@@ -230,10 +234,10 @@ func (e *Exporter) extractClusterInfoMetrics(ch chan<- prometheus.Metric, info s
 		fieldKey := split[0]
 		fieldValue := split[1]
 
-		if !e.includeMetric(fieldKey) {
+		if !c.Exporter.includeMetric(fieldKey) {
 			continue
 		}
-		e.parseAndRegisterConstMetric(ch, fieldKey, fieldValue)
+		c.Exporter.parseAndRegisterConstMetric(ch, fieldKey, fieldValue)
 	}
 }
 
@@ -328,13 +332,13 @@ func parseConnectedSlaveString(slaveName string, keyValues string) (offset float
 	return
 }
 
-func (e *Exporter) handleMetricsReplication(ch chan<- prometheus.Metric, masterHost string, masterPort string, fieldKey string, fieldValue string) bool {
+func (c *InfoCollector) handleMetricsReplication(ch chan<- prometheus.Metric, masterHost string, masterPort string, fieldKey string, fieldValue string) bool {
 	// only slaves have this field
 	if reMasterLinkStatus.MatchString(fieldKey) {
 		if fieldValue == "up" {
-			e.registerConstMetricGauge(ch, "master_link_up", 1, masterHost, masterPort)
+			c.Exporter.registerConstMetricGauge(ch, "master_link_up", 1, masterHost, masterPort)
 		} else {
-			e.registerConstMetricGauge(ch, "master_link_up", 0, masterHost, masterPort)
+			c.Exporter.registerConstMetricGauge(ch, "master_link_up", 0, masterHost, masterPort)
 		}
 		return true
 	}
@@ -346,20 +350,20 @@ func (e *Exporter) handleMetricsReplication(ch chan<- prometheus.Metric, masterH
 			fieldKey = "master_sync_in_progress"
 		}
 		val, _ := strconv.Atoi(fieldValue)
-		e.registerConstMetricGauge(ch, fieldKey, float64(val), masterHost, masterPort)
+		c.Exporter.registerConstMetricGauge(ch, fieldKey, float64(val), masterHost, masterPort)
 		return true
 	}
 
 	// not a slave, try extracting master metrics
 	if slaveOffset, slaveIP, slavePort, slaveState, slaveLag, ok := parseConnectedSlaveString(fieldKey, fieldValue); ok {
-		e.registerConstMetricGauge(ch,
+		c.Exporter.registerConstMetricGauge(ch,
 			"connected_slave_offset_bytes",
 			slaveOffset,
 			slaveIP, slavePort, slaveState,
 		)
 
 		if slaveLag > -1 {
-			e.registerConstMetricGauge(ch,
+			c.Exporter.registerConstMetricGauge(ch,
 				"connected_slave_lag_seconds",
 				slaveLag,
 				slaveIP, slavePort, slaveState,
@@ -371,22 +375,22 @@ func (e *Exporter) handleMetricsReplication(ch chan<- prometheus.Metric, masterH
 	return false
 }
 
-func (e *Exporter) handleMetricsServer(ch chan<- prometheus.Metric, fieldKey string, fieldValue string) {
+func (c *InfoCollector) handleMetricsServer(ch chan<- prometheus.Metric, fieldKey string, fieldValue string) {
 	if fieldKey == "uptime_in_seconds" {
 		if uptime, err := strconv.ParseFloat(fieldValue, 64); err == nil {
-			e.registerConstMetricGauge(ch, "start_time_seconds", float64(time.Now().Unix())-uptime)
+			c.Exporter.registerConstMetricGauge(ch, "start_time_seconds", float64(time.Now().Unix())-uptime)
 		}
 	}
 
 	if fieldKey == "configured_hz" {
 		if hz, err := strconv.ParseInt(fieldValue, 10, 64); err == nil {
-			e.registerConstMetricGauge(ch, "configured_hz", float64(hz))
+			c.Exporter.registerConstMetricGauge(ch, "configured_hz", float64(hz))
 		}
 	}
 
 	if fieldKey == "hz" {
 		if hz, err := strconv.ParseInt(fieldValue, 10, 64); err == nil {
-			e.registerConstMetricGauge(ch, "hz", float64(hz))
+			c.Exporter.registerConstMetricGauge(ch, "hz", float64(hz))
 		}
 	}
 }
@@ -537,34 +541,34 @@ func parseMetricsErrorStats(fieldKey string, fieldValue string) (errorType strin
 	return
 }
 
-func (e *Exporter) handleMetricsCommandStats(ch chan<- prometheus.Metric, fieldKey string, fieldValue string) (cmd string, calls float64, usecTotal float64) {
+func (c *InfoCollector) handleMetricsCommandStats(ch chan<- prometheus.Metric, fieldKey string, fieldValue string) (cmd string, calls float64, usecTotal float64) {
 	cmd, calls, rejectedCalls, failedCalls, usecTotal, extendedStats, err := parseMetricsCommandStats(fieldKey, fieldValue)
 	if err != nil {
 		log.Debugf("parseMetricsCommandStats( %s , %s ) err: %s", fieldKey, fieldValue, err)
 		return
 	}
-	e.createMetricDescription("commands_total", []string{"cmd"})
-	e.createMetricDescription("commands_duration_seconds_total", []string{"cmd"})
-	e.registerConstMetric(ch, "commands_total", calls, prometheus.CounterValue, cmd)
-	e.registerConstMetric(ch, "commands_duration_seconds_total", usecTotal/1e6, prometheus.CounterValue, cmd)
+	c.Exporter.createMetricDescription("commands_total", []string{"cmd"})
+	c.Exporter.createMetricDescription("commands_duration_seconds_total", []string{"cmd"})
+	c.Exporter.registerConstMetric(ch, "commands_total", calls, prometheus.CounterValue, cmd)
+	c.Exporter.registerConstMetric(ch, "commands_duration_seconds_total", usecTotal/1e6, prometheus.CounterValue, cmd)
 	if extendedStats {
-		e.createMetricDescription("commands_rejected_calls_total", []string{"cmd"})
-		e.createMetricDescription("commands_failed_calls_total", []string{"cmd"})
-		e.registerConstMetric(ch, "commands_rejected_calls_total", rejectedCalls, prometheus.CounterValue, cmd)
-		e.registerConstMetric(ch, "commands_failed_calls_total", failedCalls, prometheus.CounterValue, cmd)
+		c.Exporter.createMetricDescription("commands_rejected_calls_total", []string{"cmd"})
+		c.Exporter.createMetricDescription("commands_failed_calls_total", []string{"cmd"})
+		c.Exporter.registerConstMetric(ch, "commands_rejected_calls_total", rejectedCalls, prometheus.CounterValue, cmd)
+		c.Exporter.registerConstMetric(ch, "commands_failed_calls_total", failedCalls, prometheus.CounterValue, cmd)
 	}
 	return
 }
 
-func (e *Exporter) handleMetricsLatencyStats(fieldKey string, fieldValue string, cmdLatencyMap map[string]map[float64]float64) {
+func (c *InfoCollector) handleMetricsLatencyStats(fieldKey string, fieldValue string, cmdLatencyMap map[string]map[float64]float64) {
 	cmd, latencyMap, err := parseMetricsLatencyStats(fieldKey, fieldValue)
 	if err == nil {
 		cmdLatencyMap[cmd] = latencyMap
 	}
 }
 
-func (e *Exporter) handleMetricsErrorStats(ch chan<- prometheus.Metric, fieldKey string, fieldValue string) {
+func (c *InfoCollector) handleMetricsErrorStats(ch chan<- prometheus.Metric, fieldKey string, fieldValue string) {
 	if errorPrefix, count, err := parseMetricsErrorStats(fieldKey, fieldValue); err == nil {
-		e.registerConstMetric(ch, "errors_total", count, prometheus.CounterValue, errorPrefix)
+		c.Exporter.registerConstMetric(ch, "errors_total", count, prometheus.CounterValue, errorPrefix)
 	}
 }

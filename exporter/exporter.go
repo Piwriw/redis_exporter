@@ -89,6 +89,7 @@ type Options struct {
 	BasicAuthPassword              string
 	SkipCheckKeysForRoleMaster     bool
 	InclMetricsForEmptyDatabases   bool
+	InfoCollector                  bool
 }
 
 // NewRedisExporter returns a new exporter of Redis metrics.
@@ -732,11 +733,14 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		}
 	}
 	log.Debugf("Redis INFO ALL result: [%#v]", infoAll)
+	var col *InfoCollector
+	if e.options.InfoCollector {
+		col = &InfoCollector{Exporter: e}
+	}
 
-	if strings.Contains(infoAll, "cluster_enabled:1") {
+	if e.options.InfoCollector && strings.Contains(infoAll, "cluster_enabled:1") {
 		if clusterInfo, err := redis.String(doRedisCmd(c, "CLUSTER", "INFO")); err == nil {
-			e.extractClusterInfoMetrics(ch, clusterInfo)
-
+			col.extractClusterInfoMetrics(ch, clusterInfo)
 			// in cluster mode Redis only supports one database, so no extra DB number padding needed
 			dbCount = 1
 		} else {
@@ -750,26 +754,26 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 	}
 
 	log.Debugf("dbCount: %d", dbCount)
+	if e.options.InfoCollector {
+		role := col.extractInfoMetrics(ch, infoAll, dbCount)
+		// skip these metrics for master if SkipCheckKeysForRoleMaster is set
+		// (can help with reducing workload on the master node)
+		log.Debugf("checkKeys metric collection for role: %s  SkipCheckKeysForRoleMaster flag: %#v", role, e.options.SkipCheckKeysForRoleMaster)
+		if role == InstanceRoleSlave || !e.options.SkipCheckKeysForRoleMaster {
+			if err := e.extractCheckKeyMetrics(ch, c); err != nil {
+				log.Errorf("extractCheckKeyMetrics() err: %s", err)
+			}
 
-	role := e.extractInfoMetrics(ch, infoAll, dbCount)
+			e.extractCountKeysMetrics(ch, c)
+
+			e.extractStreamMetrics(ch, c)
+		} else {
+			log.Infof("skipping checkKeys metrics, role: %s  flag: %#v", role, e.options.SkipCheckKeysForRoleMaster)
+		}
+	}
 
 	if !e.options.ExcludeLatencyHistogramMetrics {
 		e.extractLatencyMetrics(ch, infoAll, c)
-	}
-
-	// skip these metrics for master if SkipCheckKeysForRoleMaster is set
-	// (can help with reducing workload on the master node)
-	log.Debugf("checkKeys metric collection for role: %s  SkipCheckKeysForRoleMaster flag: %#v", role, e.options.SkipCheckKeysForRoleMaster)
-	if role == InstanceRoleSlave || !e.options.SkipCheckKeysForRoleMaster {
-		if err := e.extractCheckKeyMetrics(ch, c); err != nil {
-			log.Errorf("extractCheckKeyMetrics() err: %s", err)
-		}
-
-		e.extractCountKeysMetrics(ch, c)
-
-		e.extractStreamMetrics(ch, c)
-	} else {
-		log.Infof("skipping checkKeys metrics, role: %s  flag: %#v", role, e.options.SkipCheckKeysForRoleMaster)
 	}
 
 	e.extractSlowLogMetrics(ch, c)
