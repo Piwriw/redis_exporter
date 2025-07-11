@@ -90,6 +90,8 @@ type Options struct {
 	SkipCheckKeysForRoleMaster     bool
 	InclMetricsForEmptyDatabases   bool
 	InfoCollector                  bool
+	SlogLogCollector               bool
+	LuaScriptCollector             bool
 }
 
 // NewRedisExporter returns a new exporter of Redis metrics.
@@ -776,7 +778,10 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		e.extractLatencyMetrics(ch, infoAll, c)
 	}
 
-	e.extractSlowLogMetrics(ch, c)
+	if e.options.SlogLogCollector {
+		col := SlowLogCollector{Exporter: e}
+		col.extractSlowLogMetrics(ch, c)
+	}
 
 	e.extractKeyGroupMetrics(ch, c, dbCount)
 
@@ -796,9 +801,10 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		e.extractModulesMetrics(ch, c)
 	}
 
-	if len(e.options.LuaScript) > 0 {
+	if e.options.LuaScriptCollector && len(e.options.LuaScript) > 0 {
+		col := LuaScriptCollector{Exporter: e}
 		for filename, script := range e.options.LuaScript {
-			if err := e.extractLuaScriptMetrics(ch, c, filename, script); err != nil {
+			if err := col.extractLuaScriptMetrics(ch, c, filename, script); err != nil {
 				return err
 			}
 		}
