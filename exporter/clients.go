@@ -11,6 +11,10 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+type ClientCollector struct {
+	Exporter *Exporter
+}
+
 type ClientInfo struct {
 	Id,
 	Name,
@@ -123,13 +127,13 @@ func durationFieldToTimestamp(field string) (int64, error) {
 	return time.Now().Unix() - parsed, nil
 }
 
-func (e *Exporter) extractConnectedClientMetrics(ch chan<- prometheus.Metric, c redis.Conn) {
-	reply, err := redis.String(doRedisCmd(c, "CLIENT", "LIST"))
+func (c *ClientCollector) extractConnectedClientMetrics(ch chan<- prometheus.Metric, conn redis.Conn) {
+	reply, err := redis.String(doRedisCmd(conn, "CLIENT", "LIST"))
 	if err != nil {
 		log.Errorf("CLIENT LIST err: %s", err)
 		return
 	}
-	e.parseConnectedClientMetrics(reply, ch)
+	c.Exporter.parseConnectedClientMetrics(reply, ch)
 }
 
 func (e *Exporter) parseConnectedClientMetrics(input string, ch chan<- prometheus.Metric) {

@@ -93,6 +93,8 @@ type Options struct {
 	SlowLogCollector               bool
 	LuaScriptCollector             bool
 	LatencyCollector               bool
+	ClientCollector                bool
+	SentinelCollector              bool
 }
 
 // NewRedisExporter returns a new exporter of Redis metrics.
@@ -736,14 +738,14 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		}
 	}
 	log.Debugf("Redis INFO ALL result: [%#v]", infoAll)
-	var col *InfoCollector
+	var infoCol *InfoCollector
 	if e.options.InfoCollector {
-		col = &InfoCollector{Exporter: e}
+		infoCol = &InfoCollector{Exporter: e}
 	}
 
 	if e.options.InfoCollector && strings.Contains(infoAll, "cluster_enabled:1") {
 		if clusterInfo, err := redis.String(doRedisCmd(c, "CLUSTER", "INFO")); err == nil {
-			col.extractClusterInfoMetrics(ch, clusterInfo)
+			infoCol.extractClusterInfoMetrics(ch, clusterInfo)
 			// in cluster mode Redis only supports one database, so no extra DB number padding needed
 			dbCount = 1
 		} else {
@@ -758,7 +760,7 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 
 	log.Debugf("dbCount: %d", dbCount)
 	if e.options.InfoCollector {
-		role := col.extractInfoMetrics(ch, infoAll, dbCount)
+		role := infoCol.extractInfoMetrics(ch, infoAll, dbCount)
 		// skip these metrics for master if SkipCheckKeysForRoleMaster is set
 		// (can help with reducing workload on the master node)
 		log.Debugf("checkKeys metric collection for role: %s  SkipCheckKeysForRoleMaster flag: %#v", role, e.options.SkipCheckKeysForRoleMaster)
@@ -775,7 +777,7 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		}
 	}
 
-	if e.options.SlowLogCollector && !e.options.ExcludeLatencyHistogramMetrics {
+	if e.options.LatencyCollector && !e.options.ExcludeLatencyHistogramMetrics {
 		col := LatencyCollector{Exporter: e}
 		col.extractLatencyMetrics(ch, infoAll, c)
 	}
@@ -787,12 +789,14 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 
 	e.extractKeyGroupMetrics(ch, c, dbCount)
 
-	if strings.Contains(infoAll, "# Sentinel") {
-		e.extractSentinelMetrics(ch, c)
+	if e.options.SentinelCollector && strings.Contains(infoAll, "# Sentinel") {
+		col := SentinelCollector{Exporter: e}
+		col.extractSentinelMetrics(ch, c)
 	}
 
-	if e.options.ExportClientList {
-		e.extractConnectedClientMetrics(ch, c)
+	if e.options.ClientCollector && e.options.ExportClientList {
+		col := ClientCollector{Exporter: e}
+		col.extractConnectedClientMetrics(ch, c)
 	}
 
 	if e.options.IsTile38 {
