@@ -133,10 +133,10 @@ func (c *ClientCollector) extractConnectedClientMetrics(ch chan<- prometheus.Met
 		log.Errorf("CLIENT LIST err: %s", err)
 		return
 	}
-	c.Exporter.parseConnectedClientMetrics(reply, ch)
+	c.parseConnectedClientMetrics(reply, ch)
 }
 
-func (e *Exporter) parseConnectedClientMetrics(input string, ch chan<- prometheus.Metric) {
+func (c *ClientCollector) parseConnectedClientMetrics(input string, ch chan<- prometheus.Metric) {
 
 	for _, s := range strings.Split(input, "\n") {
 		info, ok := parseClientListString(s)
@@ -147,7 +147,7 @@ func (e *Exporter) parseConnectedClientMetrics(input string, ch chan<- prometheu
 		clientInfoLabels := []string{"id", "name", "flags", "db", "host"}
 		clientInfoLabelValues := []string{info.Id, info.Name, info.Flags, info.Db, info.Host}
 
-		if e.options.ExportClientsInclPort {
+		if c.Exporter.options.ExportClientsInclPort {
 			clientInfoLabels = append(clientInfoLabels, "port")
 			clientInfoLabelValues = append(clientInfoLabelValues, info.Port)
 		}
@@ -163,8 +163,8 @@ func (e *Exporter) parseConnectedClientMetrics(input string, ch chan<- prometheu
 			clientInfoLabelValues = append(clientInfoLabelValues, resp)
 		}
 
-		e.createMetricDescription("connected_client_info", clientInfoLabels)
-		e.registerConstMetricGauge(
+		c.Exporter.createMetricDescription("connected_client_info", clientInfoLabels)
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_info", 1.0,
 			clientInfoLabelValues...,
 		)
@@ -184,69 +184,69 @@ func (e *Exporter) parseConnectedClientMetrics(input string, ch chan<- prometheu
 			"connected_client_output_buffer_length_bytes",
 			"connected_client_output_list_length",
 		} {
-			e.createMetricDescription(metricName, clientBaseLabels)
+			c.Exporter.createMetricDescription(metricName, clientBaseLabels)
 		}
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_output_buffer_memory_usage_bytes", float64(info.OMem),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_total_memory_consumed_bytes", float64(info.TotMem),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_created_at_timestamp", float64(info.CreatedAt),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_idle_since_timestamp", float64(info.IdleSince),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_channel_subscriptions_count", float64(info.Sub),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_pattern_matching_subscriptions_count", float64(info.Psub),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_query_buffer_length_bytes", float64(info.Qbuf),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_query_buffer_free_space_bytes", float64(info.QbufFree),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_output_buffer_length_bytes", float64(info.Obl),
 			clientBaseLabelsValues...,
 		)
 
-		e.registerConstMetricGauge(
+		c.Exporter.registerConstMetricGauge(
 			ch, "connected_client_output_list_length", float64(info.Oll),
 			clientBaseLabelsValues...,
 		)
 
 		if info.Ssub != -1 {
-			e.createMetricDescription("connected_client_shard_channel_subscriptions_count", clientBaseLabels)
-			e.registerConstMetricGauge(
+			c.Exporter.createMetricDescription("connected_client_shard_channel_subscriptions_count", clientBaseLabels)
+			c.Exporter.registerConstMetricGauge(
 				ch, "connected_client_shard_channel_subscriptions_count", float64(info.Ssub),
 				clientBaseLabelsValues...,
 			)
 		}
 		if info.Watch != -1 {
-			e.createMetricDescription("connected_client_shard_channel_watched_keys", clientBaseLabels)
-			e.registerConstMetricGauge(
+			c.Exporter.createMetricDescription("connected_client_shard_channel_watched_keys", clientBaseLabels)
+			c.Exporter.registerConstMetricGauge(
 				ch, "connected_client_shard_channel_watched_keys", float64(info.Watch),
 				clientBaseLabelsValues...,
 			)
