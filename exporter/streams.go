@@ -171,21 +171,25 @@ func parseStreamItemId(id string) float64 {
 	return parsedId
 }
 
-func (e *Exporter) extractStreamMetrics(ch chan<- prometheus.Metric, c redis.Conn) {
-	streams, err := parseKeyArg(e.options.CheckStreams)
+type StreamCollector struct {
+	Exporter *Exporter
+}
+
+func (s *StreamCollector) extractStreamMetrics(ch chan<- prometheus.Metric, c redis.Conn) {
+	streams, err := parseKeyArg(s.Exporter.options.CheckStreams)
 	if err != nil {
 		log.Errorf("Couldn't parse given stream keys: %s", err)
 		return
 	}
 
-	singleStreams, err := parseKeyArg(e.options.CheckSingleStreams)
+	singleStreams, err := parseKeyArg(s.Exporter.options.CheckSingleStreams)
 	if err != nil {
 		log.Errorf("Couldn't parse check-single-streams: %s", err)
 		return
 	}
 	allStreams := append([]dbKeyPair{}, singleStreams...)
 
-	scannedStreams, err := getKeysFromPatterns(c, streams, e.options.CheckKeysBatchSize)
+	scannedStreams, err := getKeysFromPatterns(c, streams, s.Exporter.options.CheckKeysBatchSize)
 	if err != nil {
 		log.Errorf("Error expanding key patterns: %s", err)
 	} else {
@@ -205,25 +209,25 @@ func (e *Exporter) extractStreamMetrics(ch chan<- prometheus.Metric, c redis.Con
 		}
 		dbLabel := "db" + k.db
 
-		e.registerConstMetricGauge(ch, "stream_length", float64(info.Length), dbLabel, k.key)
-		e.registerConstMetricGauge(ch, "stream_radix_tree_keys", float64(info.RadixTreeKeys), dbLabel, k.key)
-		e.registerConstMetricGauge(ch, "stream_radix_tree_nodes", float64(info.RadixTreeNodes), dbLabel, k.key)
-		e.registerConstMetricGauge(ch, "stream_last_generated_id", parseStreamItemId(info.LastGeneratedId), dbLabel, k.key)
-		e.registerConstMetricGauge(ch, "stream_groups", float64(info.Groups), dbLabel, k.key)
-		e.registerConstMetricGauge(ch, "stream_max_deleted_entry_id", parseStreamItemId(info.MaxDeletedEntryId), dbLabel, k.key)
-		e.registerConstMetricGauge(ch, "stream_first_entry_id", parseStreamItemId(info.FirstEntryId), dbLabel, k.key)
-		e.registerConstMetricGauge(ch, "stream_last_entry_id", parseStreamItemId(info.LastEntryId), dbLabel, k.key)
+		s.Exporter.registerConstMetricGauge(ch, "stream_length", float64(info.Length), dbLabel, k.key)
+		s.Exporter.registerConstMetricGauge(ch, "stream_radix_tree_keys", float64(info.RadixTreeKeys), dbLabel, k.key)
+		s.Exporter.registerConstMetricGauge(ch, "stream_radix_tree_nodes", float64(info.RadixTreeNodes), dbLabel, k.key)
+		s.Exporter.registerConstMetricGauge(ch, "stream_last_generated_id", parseStreamItemId(info.LastGeneratedId), dbLabel, k.key)
+		s.Exporter.registerConstMetricGauge(ch, "stream_groups", float64(info.Groups), dbLabel, k.key)
+		s.Exporter.registerConstMetricGauge(ch, "stream_max_deleted_entry_id", parseStreamItemId(info.MaxDeletedEntryId), dbLabel, k.key)
+		s.Exporter.registerConstMetricGauge(ch, "stream_first_entry_id", parseStreamItemId(info.FirstEntryId), dbLabel, k.key)
+		s.Exporter.registerConstMetricGauge(ch, "stream_last_entry_id", parseStreamItemId(info.LastEntryId), dbLabel, k.key)
 
 		for _, g := range info.StreamGroupsInfo {
-			e.registerConstMetricGauge(ch, "stream_group_consumers", float64(g.Consumers), dbLabel, k.key, g.Name)
-			e.registerConstMetricGauge(ch, "stream_group_messages_pending", float64(g.Pending), dbLabel, k.key, g.Name)
-			e.registerConstMetricGauge(ch, "stream_group_last_delivered_id", parseStreamItemId(g.LastDeliveredId), dbLabel, k.key, g.Name)
-			e.registerConstMetricGauge(ch, "stream_group_entries_read", float64(g.EntriesRead), dbLabel, k.key, g.Name)
-			e.registerConstMetricGauge(ch, "stream_group_lag", float64(g.Lag), dbLabel, k.key, g.Name)
-			if !e.options.StreamsExcludeConsumerMetrics {
+			s.Exporter.registerConstMetricGauge(ch, "stream_group_consumers", float64(g.Consumers), dbLabel, k.key, g.Name)
+			s.Exporter.registerConstMetricGauge(ch, "stream_group_messages_pending", float64(g.Pending), dbLabel, k.key, g.Name)
+			s.Exporter.registerConstMetricGauge(ch, "stream_group_last_delivered_id", parseStreamItemId(g.LastDeliveredId), dbLabel, k.key, g.Name)
+			s.Exporter.registerConstMetricGauge(ch, "stream_group_entries_read", float64(g.EntriesRead), dbLabel, k.key, g.Name)
+			s.Exporter.registerConstMetricGauge(ch, "stream_group_lag", float64(g.Lag), dbLabel, k.key, g.Name)
+			if !s.Exporter.options.StreamsExcludeConsumerMetrics {
 				for _, c := range g.StreamGroupConsumersInfo {
-					e.registerConstMetricGauge(ch, "stream_group_consumer_messages_pending", float64(c.Pending), dbLabel, k.key, g.Name, c.Name)
-					e.registerConstMetricGauge(ch, "stream_group_consumer_idle_seconds", float64(c.Idle)/1e3, dbLabel, k.key, g.Name, c.Name)
+					s.Exporter.registerConstMetricGauge(ch, "stream_group_consumer_messages_pending", float64(c.Pending), dbLabel, k.key, g.Name, c.Name)
+					s.Exporter.registerConstMetricGauge(ch, "stream_group_consumer_idle_seconds", float64(c.Idle)/1e3, dbLabel, k.key, g.Name, c.Name)
 				}
 			}
 		}

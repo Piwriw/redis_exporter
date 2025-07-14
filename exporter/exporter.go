@@ -96,6 +96,8 @@ type Options struct {
 	ClientCollector                bool
 	SentinelCollector              bool
 	KeyGroupCollector              bool
+	ModulesCollector               bool
+	StreamCollector                bool
 }
 
 // NewRedisExporter returns a new exporter of Redis metrics.
@@ -769,10 +771,11 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 			if err := e.extractCheckKeyMetrics(ch, c); err != nil {
 				log.Errorf("extractCheckKeyMetrics() err: %s", err)
 			}
-
 			e.extractCountKeysMetrics(ch, c)
-
-			e.extractStreamMetrics(ch, c)
+			if e.options.StreamCollector {
+				col := StreamCollector{Exporter: e}
+				col.extractStreamMetrics(ch, c)
+			}
 		} else {
 			log.Infof("skipping checkKeys metrics, role: %s  flag: %#v", role, e.options.SkipCheckKeysForRoleMaster)
 		}
@@ -807,8 +810,9 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		e.extractTile38Metrics(ch, c)
 	}
 
-	if e.options.InclModulesMetrics {
-		e.extractModulesMetrics(ch, c)
+	if e.options.ModulesCollector && e.options.InclModulesMetrics {
+		col := ModulesCollector{Exporter: e}
+		col.extractModulesMetrics(ch, c)
 	}
 
 	if e.options.LuaScriptCollector && len(e.options.LuaScript) > 0 {

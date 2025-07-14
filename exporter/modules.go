@@ -8,7 +8,11 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-func (e *Exporter) extractModulesMetrics(ch chan<- prometheus.Metric, c redis.Conn) {
+type ModulesCollector struct {
+	Exporter *Exporter
+}
+
+func (m *ModulesCollector) extractModulesMetrics(ch chan<- prometheus.Metric, c redis.Conn) {
 	info, err := redis.String(doRedisCmd(c, "INFO", "MODULES"))
 	if err != nil {
 		log.Errorf("extractSearchMetrics() err: %s", err)
@@ -30,7 +34,7 @@ func (e *Exporter) extractModulesMetrics(ch chan<- prometheus.Metric, c redis.Co
 			if len(module) != 7 {
 				continue
 			}
-			e.registerConstMetricGauge(ch, "module_info", 1,
+			m.Exporter.registerConstMetricGauge(ch, "module_info", 1,
 				strings.Split(module[0], "=")[1],
 				strings.Split(module[1], "=")[1],
 				strings.Split(module[2], "=")[1],
@@ -44,9 +48,9 @@ func (e *Exporter) extractModulesMetrics(ch chan<- prometheus.Metric, c redis.Co
 		fieldKey := split[0]
 		fieldValue := split[1]
 
-		if !e.includeMetric(fieldKey) {
+		if !m.Exporter.includeMetric(fieldKey) {
 			continue
 		}
-		e.parseAndRegisterConstMetric(ch, fieldKey, fieldValue)
+		m.Exporter.parseAndRegisterConstMetric(ch, fieldKey, fieldValue)
 	}
 }
