@@ -29,23 +29,26 @@ type keyGroupsScrapeResult struct {
 	metrics           []map[string]*keyGroupMetrics
 	overflowedMetrics []*overflowedKeyGroupMetrics
 }
+type KeyGroupCollector struct {
+	Exporter *Exporter
+}
 
-func (e *Exporter) extractKeyGroupMetrics(ch chan<- prometheus.Metric, c redis.Conn, dbCount int) {
-	allDbKeyGroupMetrics := e.gatherKeyGroupsMetricsForAllDatabases(c, dbCount)
+func (k *KeyGroupCollector) extractKeyGroupMetrics(ch chan<- prometheus.Metric, c redis.Conn, dbCount int) {
+	allDbKeyGroupMetrics := k.Exporter.gatherKeyGroupsMetricsForAllDatabases(c, dbCount)
 	if allDbKeyGroupMetrics == nil {
 		return
 	}
 	for db, dbKeyGroupMetrics := range allDbKeyGroupMetrics.metrics {
 		dbLabel := fmt.Sprintf("db%d", db)
 		registerKeyGroupMetrics := func(metrics *keyGroupMetrics) {
-			e.registerConstMetricGauge(
+			k.Exporter.registerConstMetricGauge(
 				ch,
 				"key_group_count",
 				float64(metrics.count),
 				dbLabel,
 				metrics.keyGroup,
 			)
-			e.registerConstMetricGauge(
+			k.Exporter.registerConstMetricGauge(
 				ch,
 				"key_group_memory_usage_bytes",
 				float64(metrics.memoryUsage),
@@ -59,15 +62,15 @@ func (e *Exporter) extractKeyGroupMetrics(ch chan<- prometheus.Metric, c redis.C
 				registerKeyGroupMetrics(metrics)
 			}
 			registerKeyGroupMetrics(&overflowedMetrics.overflowKeyGroupAggregate)
-			e.registerConstMetricGauge(ch, "number_of_distinct_key_groups", float64(overflowedMetrics.keyGroupsCount), dbLabel)
+			k.Exporter.registerConstMetricGauge(ch, "number_of_distinct_key_groups", float64(overflowedMetrics.keyGroupsCount), dbLabel)
 		} else if dbKeyGroupMetrics != nil {
 			for _, metrics := range dbKeyGroupMetrics {
 				registerKeyGroupMetrics(metrics)
 			}
-			e.registerConstMetricGauge(ch, "number_of_distinct_key_groups", float64(len(dbKeyGroupMetrics)), dbLabel)
+			k.Exporter.registerConstMetricGauge(ch, "number_of_distinct_key_groups", float64(len(dbKeyGroupMetrics)), dbLabel)
 		}
 	}
-	e.registerConstMetricGauge(ch, "last_key_groups_scrape_duration_milliseconds", float64(allDbKeyGroupMetrics.duration.Milliseconds()))
+	k.Exporter.registerConstMetricGauge(ch, "last_key_groups_scrape_duration_milliseconds", float64(allDbKeyGroupMetrics.duration.Milliseconds()))
 }
 
 func (e *Exporter) gatherKeyGroupsMetricsForAllDatabases(c redis.Conn, dbCount int) *keyGroupsScrapeResult {

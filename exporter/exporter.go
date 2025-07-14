@@ -95,6 +95,7 @@ type Options struct {
 	LatencyCollector               bool
 	ClientCollector                bool
 	SentinelCollector              bool
+	KeyGroupCollector              bool
 }
 
 // NewRedisExporter returns a new exporter of Redis metrics.
@@ -787,7 +788,10 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		col.extractSlowLogMetrics(ch, c)
 	}
 
-	e.extractKeyGroupMetrics(ch, c, dbCount)
+	if e.options.KeyGroupCollector {
+		col := KeyGroupCollector{Exporter: e}
+		col.extractKeyGroupMetrics(ch, c, dbCount)
+	}
 
 	if e.options.SentinelCollector && strings.Contains(infoAll, "# Sentinel") {
 		col := SentinelCollector{Exporter: e}
