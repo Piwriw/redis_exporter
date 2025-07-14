@@ -741,28 +741,25 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		}
 	}
 	log.Debugf("Redis INFO ALL result: [%#v]", infoAll)
-	var infoCol *InfoCollector
-	if e.options.InfoCollector {
-		infoCol = &InfoCollector{Exporter: e}
-	}
 
-	if e.options.InfoCollector && strings.Contains(infoAll, "cluster_enabled:1") {
-		if clusterInfo, err := redis.String(doRedisCmd(c, "CLUSTER", "INFO")); err == nil {
-			infoCol.extractClusterInfoMetrics(ch, clusterInfo)
-			// in cluster mode Redis only supports one database, so no extra DB number padding needed
-			dbCount = 1
-		} else {
-			log.Errorf("Redis CLUSTER INFO err: %s", err)
+	if e.options.InfoCollector {
+		infoCol := &InfoCollector{Exporter: e}
+		if strings.Contains(infoAll, "cluster_enabled:1") {
+			if clusterInfo, err := redis.String(doRedisCmd(c, "CLUSTER", "INFO")); err == nil {
+				infoCol.extractClusterInfoMetrics(ch, clusterInfo)
+				// in cluster mode Redis only supports one database, so no extra DB number padding needed
+				dbCount = 1
+			} else {
+				log.Errorf("Redis CLUSTER INFO err: %s", err)
+			}
+		} else if dbCount == 0 {
+			// in non-cluster mode, if dbCount is zero, then "CONFIG" failed to retrieve a valid
+			// number of databases, and we use the Redis config default which is 16
+
+			dbCount = 16
 		}
-	} else if dbCount == 0 {
-		// in non-cluster mode, if dbCount is zero, then "CONFIG" failed to retrieve a valid
-		// number of databases, and we use the Redis config default which is 16
+		log.Debugf("dbCount: %d", dbCount)
 
-		dbCount = 16
-	}
-
-	log.Debugf("dbCount: %d", dbCount)
-	if e.options.InfoCollector {
 		role := infoCol.extractInfoMetrics(ch, infoAll, dbCount)
 		// skip these metrics for master if SkipCheckKeysForRoleMaster is set
 		// (can help with reducing workload on the master node)
