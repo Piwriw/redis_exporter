@@ -149,7 +149,8 @@ func (c *InfoCollector) extractInfoMetrics(ch chan<- prometheus.Metric, info str
 			}
 
 		case "Sentinel":
-			c.Exporter.handleMetricsSentinel(ch, fieldKey, fieldValue)
+			col := SentinelCollector{Exporter: c.Exporter}
+			col.handleMetricsSentinel(ch, fieldKey, fieldValue)
 		}
 
 		if !c.Exporter.includeMetric(fieldKey) {
