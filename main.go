@@ -58,7 +58,7 @@ func getEnvInt64(key string, defaultVal int64) int64 {
 
 func main() {
 	var (
-		redisAddr                      = flag.String("redis.addr", getEnv("REDIS_ADDR", "redis://localhost:6379"), "Address of the Redis instance to scrape")
+		redisAddr                      = flag.String("redis.addr", getEnv("REDIS_ADDR", "redis://10.0.0.173:6380"), "Address of the Redis instance to scrape")
 		redisUser                      = flag.String("redis.user", getEnv("REDIS_USER", ""), "User name to use for authentication (Redis ACL for Redis 6.0 and newer)")
 		redisPwd                       = flag.String("redis.password", getEnv("REDIS_PASSWORD", ""), "Password of the Redis instance to scrape")
 		redisPwdFile                   = flag.String("redis.password-file", getEnv("REDIS_PASSWORD_FILE", ""), "Password file of the Redis instance to scrape")
@@ -89,7 +89,7 @@ func main() {
 		setClientName                  = flag.Bool("set-client-name", getEnvBool("REDIS_EXPORTER_SET_CLIENT_NAME", true), "Whether to set client name to redis_exporter")
 		isTile38                       = flag.Bool("is-tile38", getEnvBool("REDIS_EXPORTER_IS_TILE38", false), "Whether to scrape Tile38 specific metrics")
 		isCluster                      = flag.Bool("is-cluster", getEnvBool("REDIS_EXPORTER_IS_CLUSTER", false), "Whether this is a redis cluster (Enable this if you need to fetch key level data on a Redis Cluster).")
-		exportClientList               = flag.Bool("export-client-list", getEnvBool("REDIS_EXPORTER_EXPORT_CLIENT_LIST", false), "Whether to scrape Client List specific metrics")
+		exportClientList               = flag.Bool("export-client-list", getEnvBool("REDIS_EXPORTER_EXPORT_CLIENT_LIST", true), "Whether to scrape Client List specific metrics")
 		exportClientPort               = flag.Bool("export-client-port", getEnvBool("REDIS_EXPORTER_EXPORT_CLIENT_PORT", false), "Whether to include the client's port when exporting the client list. Warning: including the port increases the number of metrics generated and will make your Prometheus server take up more memory")
 		showVersion                    = flag.Bool("version", false, "Show version information and exit")
 		redisMetricsOnly               = flag.Bool("redis-only-metrics", getEnvBool("REDIS_EXPORTER_REDIS_ONLY_METRICS", false), "Whether to also export go runtime metrics")
@@ -172,35 +172,34 @@ func main() {
 		exporter.Options{
 			User:                           *redisUser,
 			Password:                       *redisPwd,
-			PasswordMap:                    passwordMap,
 			Namespace:                      *namespace,
+			PasswordMap:                    passwordMap,
 			ConfigCommandName:              *configCommand,
 			CheckKeys:                      *checkKeys,
 			CheckSingleKeys:                *checkSingleKeys,
-			CheckKeysBatchSize:             *checkKeysBatchSize,
-			CheckKeyGroups:                 *checkKeyGroups,
-			MaxDistinctKeyGroups:           *maxDistinctKeyGroups,
 			CheckStreams:                   *checkStreams,
 			CheckSingleStreams:             *checkSingleStreams,
 			StreamsExcludeConsumerMetrics:  *streamsExcludeConsumerMetrics,
+			CheckKeysBatchSize:             *checkKeysBatchSize,
+			CheckKeyGroups:                 *checkKeyGroups,
+			MaxDistinctKeyGroups:           *maxDistinctKeyGroups,
 			CountKeys:                      *countKeys,
 			LuaScript:                      ls,
-			InclSystemMetrics:              *inclSystemMetrics,
-			InclConfigMetrics:              *inclConfigMetrics,
-			DisableExportingKeyValues:      *disableExportingKeyValues,
-			ExcludeLatencyHistogramMetrics: *excludeLatencyHistogramMetrics,
-			RedactConfigMetrics:            *redactConfigMetrics,
-			SetClientName:                  *setClientName,
-			IsTile38:                       *isTile38,
-			IsCluster:                      *isCluster,
-			InclModulesMetrics:             *inclModulesMetrics,
-			ExportClientList:               *exportClientList,
-			ExportClientsInclPort:          *exportClientPort,
-			SkipCheckKeysForRoleMaster:     *skipCheckKeysForRoleMaster,
-			SkipTLSVerification:            *skipTLSVerification,
 			ClientCertFile:                 *tlsClientCertFile,
 			ClientKeyFile:                  *tlsClientKeyFile,
 			CaCertFile:                     *tlsCaCertFile,
+			InclConfigMetrics:              *inclConfigMetrics,
+			InclModulesMetrics:             *inclModulesMetrics,
+			DisableExportingKeyValues:      *disableExportingKeyValues,
+			ExcludeLatencyHistogramMetrics: *excludeLatencyHistogramMetrics,
+			RedactConfigMetrics:            *redactConfigMetrics,
+			InclSystemMetrics:              *inclSystemMetrics,
+			SkipTLSVerification:            *skipTLSVerification,
+			SetClientName:                  *setClientName,
+			IsTile38:                       *isTile38,
+			IsCluster:                      *isCluster,
+			ExportClientList:               *exportClientList,
+			ExportClientsInclPort:          *exportClientPort,
 			ConnectionTimeouts:             to,
 			MetricsPath:                    *metricPath,
 			RedisMetricsOnly:               *redisMetricsOnly,
@@ -214,7 +213,18 @@ func main() {
 			},
 			BasicAuthUsername:            *basicAuthUsername,
 			BasicAuthPassword:            *basicAuthPassword,
+			SkipCheckKeysForRoleMaster:   *skipCheckKeysForRoleMaster,
 			InclMetricsForEmptyDatabases: *inclMetricsForEmptyDatabases,
+			InfoCollector:                true,
+			SlowLogCollector:             true,
+			LuaScriptCollector:           true,
+			LatencyCollector:             true,
+			ClientCollector:              true,
+			SentinelCollector:            true,
+			KeyGroupCollector:            true,
+			ModulesCollector:             true,
+			StreamCollector:              true,
+			Tile38Collector:              true,
 		},
 	)
 	if err != nil {

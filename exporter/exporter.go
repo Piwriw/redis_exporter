@@ -98,6 +98,7 @@ type Options struct {
 	KeyGroupCollector              bool
 	ModulesCollector               bool
 	StreamCollector                bool
+	Tile38Collector                bool
 }
 
 // NewRedisExporter returns a new exporter of Redis metrics.
@@ -764,7 +765,8 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		// skip these metrics for master if SkipCheckKeysForRoleMaster is set
 		// (can help with reducing workload on the master node)
 		log.Debugf("checkKeys metric collection for role: %s  SkipCheckKeysForRoleMaster flag: %#v", role, e.options.SkipCheckKeysForRoleMaster)
-		if role == InstanceRoleSlave || !e.options.SkipCheckKeysForRoleMaster {
+		// if role == InstanceRoleSlave || !e.options.SkipCheckKeysForRoleMaster {
+		if role == InstanceRoleSlave {
 			if err := e.extractCheckKeyMetrics(ch, c); err != nil {
 				log.Errorf("extractCheckKeyMetrics() err: %s", err)
 			}
@@ -778,7 +780,8 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		}
 	}
 
-	if e.options.LatencyCollector && !e.options.ExcludeLatencyHistogramMetrics {
+	// if e.options.LatencyCollector && !e.options.ExcludeLatencyHistogramMetrics {
+	if e.options.LatencyCollector {
 		col := LatencyCollector{Exporter: e}
 		col.extractLatencyMetrics(ch, infoAll, c)
 	}
@@ -798,16 +801,20 @@ func (e *Exporter) scrapeRedisHost(ch chan<- prometheus.Metric) error {
 		col.extractSentinelMetrics(ch, c)
 	}
 
-	if e.options.ClientCollector && e.options.ExportClientList {
+	// if e.options.ClientCollector && e.options.ExportClientList {
+	if e.options.ClientCollector {
 		col := ClientCollector{Exporter: e}
 		col.extractConnectedClientMetrics(ch, c)
 	}
 
-	if e.options.IsTile38 {
-		e.extractTile38Metrics(ch, c)
+	// if e.options.Tile38Collector && e.options.IsTile38 {
+	if e.options.Tile38Collector {
+		col := Tile38Collector{Exporter: e}
+		col.extractTile38Metrics(ch, c)
 	}
 
-	if e.options.ModulesCollector && e.options.InclModulesMetrics {
+	// if e.options.ModulesCollector && e.options.InclModulesMetrics {
+	if e.options.ModulesCollector {
 		col := ModulesCollector{Exporter: e}
 		col.extractModulesMetrics(ch, c)
 	}

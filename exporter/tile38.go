@@ -8,7 +8,11 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-func (e *Exporter) extractTile38Metrics(ch chan<- prometheus.Metric, c redis.Conn) {
+type Tile38Collector struct {
+	Exporter *Exporter
+}
+
+func (t *Tile38Collector) extractTile38Metrics(ch chan<- prometheus.Metric, c redis.Conn) {
 	info, err := redis.Strings(doRedisCmd(c, "SERVER", "EXT"))
 	if err != nil {
 		log.Errorf("extractTile38Metrics() err: %s", err)
@@ -24,10 +28,10 @@ func (e *Exporter) extractTile38Metrics(ch chan<- prometheus.Metric, c redis.Con
 		fieldValue := info[i+1]
 		log.Debugf("tile38   key:%s   val:%s", fieldKey, fieldValue)
 
-		if !e.includeMetric(fieldKey) {
+		if !t.Exporter.includeMetric(fieldKey) {
 			continue
 		}
 
-		e.parseAndRegisterConstMetric(ch, fieldKey, fieldValue)
+		t.Exporter.parseAndRegisterConstMetric(ch, fieldKey, fieldValue)
 	}
 }
